@@ -98,7 +98,7 @@ jobs:
             exit 1
           fi
           ls
-          - name: আইকন তৈরির জন্য Pillow বসানো
+      - name: আইকন তৈরির জন্য Pillow বসানো
         run: pip install --quiet Pillow
 
       - name: ইনপুট যাচাই ও অ্যাপ সাজানো
