@@ -3,8 +3,9 @@
 # এই একটাই ফাইল GitHub repo-তে বসাতে হবে:
 #   .github/workflows/build-apk.yml
 # Android টেমপ্লেট repo-তে রাখতে হবে না — প্রতিবার build-এর
-# সময় নিচের TEMPLATE_ZIP_URL থেকে টেমপ্লেট ZIP ডাউনলোড হয়।
-# ডোমেইন বদলালে শুধু TEMPLATE_ZIP_URL-এর ঠিকানা বদলান।
+# সময় bridge-এর template_url (build-api.php?action=template, HMAC টোকেনসহ)
+# থেকে টেমপ্লেট ZIP ডাউনলোড হয়। সরাসরি .zip লিংক হোস্টিং WAF আটকে দেয়
+# বলে এই পথ। template_url খালি থাকলে নিচের TEMPLATE_ZIP_URL fallback।
 # ============================================================
 name: Build APK
 run-name: Build APK ${{ inputs.build_id }}
@@ -49,6 +50,11 @@ on:
         required: false
         default: ""
         type: string
+      template_url:
+        description: "টেমপ্লেট ZIP-এর ডাউনলোড লিংক (bridge থেকে আসে)"
+        required: false
+        default: ""
+        type: string
       callback_url:
         description: "ভবিষ্যতের জন্য (এখন ব্যবহার হয় না)"
         required: false
@@ -75,26 +81,20 @@ jobs:
       VERSION_NAME: ${{ inputs.version_name }}
       VERSION_CODE: ${{ inputs.version_code }}
       ICON_URL: ${{ inputs.icon_url }}
-      # টেমপ্লেট ZIP-এর ঠিকানা (cPanel-এ আপলোড করা ফাইল)
-      TEMPLATE_ZIP_URL: "https://my.earnbd.website/github-template.zip"
+      # টেমপ্লেট ZIP: bridge dispatch-এ টোকেনসহ লিংক পাঠায় (আসল পথ এটাই)
+      TEMPLATE_URL: ${{ inputs.template_url }}
+      # Fallback (template_url খালি হলে): সরাসরি লিংক WAF-এ আটকাতে পারে
+      TEMPLATE_ZIP_URL: "https://my.earnbd.website/build-api.php?action=template"
     steps:
       - name: টেমপ্লেট ডাউনলোড ও খোলা
         run: |
           set -euo pipefail
-          echo "টেমপ্লেট ডাউনলোড হচ্ছে: $TEMPLATE_ZIP_URL"
-          curl -fL --retry 3 --max-time 300 -o /tmp/github-template.zip "$TEMPLATE_ZIP_URL"
+          URL="${TEMPLATE_URL:-$TEMPLATE_ZIP_URL}"
+          echo "টেমপ্লেট ডাউনলোড হচ্ছে (bridge থেকে)..."
+          curl -fL --retry 3 --max-time 300 -o /tmp/github-template.zip "$URL"
           unzip -o -q /tmp/github-template.zip -d .
           if [ ! -f tools/prepare_app.py ]; then
             echo "::error::টেমপ্লেট ZIP ঠিকমতো খোলেনি (tools/prepare_app.py নেই)। cPanel-এ github-template.zip ঠিক জায়গায় আছে কিনা দেখুন।"
             exit 1
           fi
           ls
-
-      - name: আইকন তৈরির জন্য Pillow বসানো
-        run: pip install --quiet Pillow
-
-      - name: ইনপুট যাচাই ও অ্যাপ সাজানো
-        run: python3 tools/prepare_app.py
-
-      - name: JDK 17 বসানো
-        uses: actions/setup-java@v4
