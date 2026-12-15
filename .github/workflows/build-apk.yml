@@ -97,7 +97,8 @@ jobs:
             echo "::error::টেমপ্লেট ZIP ঠিকমতো খোলেনি (tools/prepare_app.py নেই)। cPanel-এ github-template.zip ঠিক জায়গায় আছে কিনা দেখুন।"
             exit 1
           fi
-          ls - name: আইকন তৈরির জন্য Pillow বসানো
+          ls
+          - name: আইকন তৈরির জন্য Pillow বসানো
         run: pip install --quiet Pillow
 
       - name: ইনপুট যাচাই ও অ্যাপ সাজানো
