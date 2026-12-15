@@ -1,0 +1,128 @@
+# ============================================================
+# APK Build workflow (bootstrap সংস্করণ)
+# এই একটাই ফাইল GitHub repo-তে বসাতে হবে:
+#   .github/workflows/build-apk.yml
+# Android টেমপ্লেট repo-তে রাখতে হবে না — প্রতিবার build-এর
+# সময় নিচের TEMPLATE_ZIP_URL থেকে টেমপ্লেট ZIP ডাউনলোড হয়।
+# ডোমেইন বদলালে শুধু TEMPLATE_ZIP_URL-এর ঠিকানা বদলান।
+# ============================================================
+name: Build APK
+run-name: Build APK ${{ inputs.build_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: "Build ID (bridge থেকে আসে)"
+        required: true
+        type: string
+      source_type:
+        description: "website / html / zip"
+        required: true
+        type: string
+      source_url:
+        description: "ওয়েবসাইটের URL, অথবা HTML/ZIP ফাইলের ডাউনলোড লিংক"
+        required: true
+        type: string
+      app_name:
+        description: "অ্যাপের নাম"
+        required: false
+        default: "My App"
+        type: string
+      package_id:
+        description: "Package ID, যেমন com.example.myapp"
+        required: false
+        default: "com.appbuilder.myapp"
+        type: string
+      callback_url:
+        description: "ভবিষ্যতের জন্য (এখন ব্যবহার হয় না)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ inputs.build_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BUILD_ID: ${{ inputs.build_id }}
+      SOURCE_TYPE: ${{ inputs.source_type }}
+      SOURCE_URL: ${{ inputs.source_url }}
+      APP_NAME: ${{ inputs.app_name }}
+      PACKAGE_ID: ${{ inputs.package_id }}
+      # টেমপ্লেট ZIP-এর ঠিকানা (cPanel-এ আপলোড করা ফাইল)
+      TEMPLATE_ZIP_URL: "https://my.earnbd.website/github-template.zip"
+    steps:
+      - name: টেমপ্লেট ডাউনলোড ও খোলা
+        run: |
+          set -euo pipefail
+          echo "টেমপ্লেট ডাউনলোড হচ্ছে: $TEMPLATE_ZIP_URL"
+          curl -fL --retry 3 --max-time 300 -o /tmp/github-template.zip "$TEMPLATE_ZIP_URL"
+          unzip -o -q /tmp/github-template.zip -d .
+          if [ ! -f tools/prepare_app.py ]; then
+            echo "::error::টেমপ্লেট ZIP ঠিকমতো খোলেনি (tools/prepare_app.py নেই)। cPanel-এ github-template.zip ঠিক জায়গায় আছে কিনা দেখুন।"
+            exit 1
+          fi
+          ls
+
+      - name: ইনপুট যাচাই ও অ্যাপ সাজানো
+        run: python3 tools/prepare_app.py
+
+      - name: JDK 17 বসানো
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK বসানো
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle বসানো
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Gradle Wrapper তৈরি
+        run: gradle wrapper --gradle-version 8.7
+
+      - name: APK তৈরি (assembleDebug)
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: APK-র নাম ঠিক করা
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then echo "::error::APK পাওয়া যায়নি"; exit 1; fi
+          cp "$APK" "app-${BUILD_ID}.apk"
+          ls -lh "app-${BUILD_ID}.apk"
+
+      - name: Artifact হিসেবে রাখা
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ inputs.build_id }}
+          path: app-${{ inputs.build_id }}.apk
+          retention-days: 7
+
+      - name: Release-এ APK প্রকাশ
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="build-${BUILD_ID}"
+          FILE="app-${BUILD_ID}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+          else
+            gh release create "$TAG" "$FILE" \
+              --title "APK Build ${BUILD_ID}" \
+              --notes "বট থেকে তৈরি APK (Build ID: ${BUILD_ID})"
+          fi
+          echo "Release তৈরি: $TAG / $FILE"
