@@ -97,4 +97,60 @@ jobs:
             echo "::error::টেমপ্লেট ZIP ঠিকমতো খোলেনি (tools/prepare_app.py নেই)। cPanel-এ github-template.zip ঠিক জায়গায় আছে কিনা দেখুন।"
             exit 1
           fi
-          ls
+          ls- name: আইকন তৈরির জন্য Pillow বসানো
+        run: pip install --quiet Pillow
+
+      - name: ইনপুট যাচাই ও অ্যাপ সাজানো
+        run: python3 tools/prepare_app.py
+
+      - name: JDK 17 বসানো
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK বসানো
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle বসানো
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Gradle Wrapper তৈরি
+        run: gradle wrapper --gradle-version 8.7
+
+      - name: APK তৈরি (assembleDebug)
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: APK-র নাম ঠিক করা
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then echo "::error::APK পাওয়া যায়নি"; exit 1; fi
+          cp "$APK" "app-${BUILD_ID}.apk"
+          ls -lh "app-${BUILD_ID}.apk"
+
+      - name: Artifact হিসেবে রাখা
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ inputs.build_id }}
+          path: app-${{ inputs.build_id }}.apk
+          retention-days: 7
+
+      - name: Release-এ APK প্রকাশ
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="build-${BUILD_ID}"
+          FILE="app-${BUILD_ID}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+          else
+            gh release create "$TAG" "$FILE" \
+              --title "APK Build ${BUILD_ID}" \
+              --notes "বট থেকে তৈরি APK (Build ID: ${BUILD_ID})"
+          fi
+          echo "Release তৈরি: $TAG / $FILE"
