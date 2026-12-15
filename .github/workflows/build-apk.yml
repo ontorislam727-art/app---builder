@@ -111,7 +111,7 @@ jobs:
           java-version: "17"
 
       - name: Android SDK বসানো
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Gradle বসানো
         uses: gradle/actions/setup-gradle@v4
